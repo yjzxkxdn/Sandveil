@@ -61,6 +61,8 @@ private:
     juce::TooltipWindow tooltip_;
     int phaseTick_ = 0;
     float temperature_ = 0.0f;
+    float uiScaleX_ = 1.0f;
+    float uiScaleY_ = 1.0f;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SandveilAudioProcessorEditor)
 };

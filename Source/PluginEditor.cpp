@@ -7,6 +7,11 @@ namespace
 {
 constexpr int kUiWidth = 1740;
 constexpr int kUiHeight = 800;
+constexpr float kDefaultUiScale = 0.75f;
+constexpr float kMinUiScale = 0.60f;
+constexpr float kMaxUiScale = 1.0f;
+constexpr int kDefaultWindowWidth = static_cast<int> (kUiWidth * kDefaultUiScale);
+constexpr int kDefaultWindowHeight = static_cast<int> (kUiHeight * kDefaultUiScale);
 constexpr int kPanelsY = 344;
 constexpr int kPanelsH = 366;
 
@@ -354,8 +359,17 @@ SandveilAudioProcessorEditor::SandveilAudioProcessorEditor (SandveilAudioProcess
             apvts, sandveil::pulseBandId (false, k), *detailDepth_[static_cast<size_t> (k)]);
     }
 
-    setSize (kUiWidth, kUiHeight);
-    setResizable (false, false);
+    // The artwork is laid out on a fixed 1740 x 800 canvas. The editor presents
+    // that canvas at 75% by default and can be resized by the host from 60% to
+    // 100%, keeping the aspect ratio, so the whole effect fits smaller screens.
+    setResizable (true, true);
+    setResizeLimits (juce::roundToInt (kUiWidth * kMinUiScale),
+                     juce::roundToInt (kUiHeight * kMinUiScale),
+                     juce::roundToInt (kUiWidth * kMaxUiScale),
+                     juce::roundToInt (kUiHeight * kMaxUiScale));
+    if (auto* constrainer = getConstrainer())
+        constrainer->setFixedAspectRatio (static_cast<double> (kUiWidth) / static_cast<double> (kUiHeight));
+    setSize (kDefaultWindowWidth, kDefaultWindowHeight);
     startTimerHz (30);
 }
 
@@ -399,6 +413,22 @@ juce::Colour SandveilAudioProcessorEditor::accentFor (int i) const
 
 void SandveilAudioProcessorEditor::resized()
 {
+    // Controls keep their design-space bounds. Their affine transform maps
+    // both painting and mouse input into the smaller host-facing window.
+    uiScaleX_ = static_cast<float> (getWidth()) / static_cast<float> (kUiWidth);
+    uiScaleY_ = static_cast<float> (getHeight()) / static_cast<float> (kUiHeight);
+    const auto uiTransform = juce::AffineTransform::scale (uiScaleX_, uiScaleY_);
+    presetBox_.setTransform (uiTransform);
+    bypassButton_.setTransform (uiTransform);
+    detailButton_.setTransform (uiTransform);
+    unifyButton_.setTransform (uiTransform);
+    for (auto& slider : sliders_)
+        slider->setTransform (uiTransform);
+    for (auto& slider : detailRate_)
+        slider->setTransform (uiTransform);
+    for (auto& slider : detailDepth_)
+        slider->setTransform (uiTransform);
+
     presetBox_.setBounds (1312, 46, 300, 38);
     bypassButton_.setBounds (1624, 47, 82, 36);
 
@@ -542,7 +572,7 @@ void SandveilAudioProcessorEditor::timerCallback()
 
 void SandveilAudioProcessorEditor::paintBackground (juce::Graphics& g)
 {
-    const auto b = getLocalBounds().toFloat();
+    const auto b = juce::Rectangle<float> (0.0f, 0.0f, static_cast<float> (kUiWidth), static_cast<float> (kUiHeight));
     g.setGradientFill (juce::ColourGradient (pal::backgroundTop, 0.0f, 0.0f, pal::backgroundBottom, 0.0f, b.getBottom(), false));
     g.fillRect (b);
 
@@ -1255,6 +1285,7 @@ void SandveilAudioProcessorEditor::paintBandDetail (juce::Graphics& g)
 
 void SandveilAudioProcessorEditor::paint (juce::Graphics& g)
 {
+    g.addTransform (juce::AffineTransform::scale (uiScaleX_, uiScaleY_));
     paintBackground (g);
     paintHeader (g);
     paintHero (g, { 34, 118, kUiWidth - 68, 212 });
