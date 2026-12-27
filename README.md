@@ -1,16 +1,16 @@
-# SANDVEIL · 砂幕
+# SANDVEIL  砂幕
 
 **把谐波留下骨架，让气声重新生长。**
 
 ![Sandveil 1.2.0 界面](docs/images/sandveil-1.2.0.png)
 
-`Windows x64` · `VST3 Fx` · `Stereo → Stereo` · `纯传统 DSP` · `AGPL-3.0-or-later`
+`Windows x64`  `VST3 Fx`   `Stereo → Stereo`   `纯传统 DSP`   `AGPL-3.0-or-later`
 
 [![Release](https://img.shields.io/github/v/release/yjzxkxdn/Sandveil?display_name=tag&sort=semver)](https://github.com/yjzxkxdn/Sandveil/releases)
 [![License: AGPL v3+](https://img.shields.io/badge/License-AGPL--3.0--or--later-blue.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-0078D4)
 
-Sandveil（砂幕）是一个开源的立体声 VST3 效果器：用相位一致性从输入中保留**相干谐波骨架 H**，同时把残差 N 的幅度谱与快速响度轮廓交给独立白噪声，重新合成一层可雕琢的**再生气声 N₂**。它不是 EQ、混响或 AI 模型，而是一条完全确定、离线、可解释的频谱重构管线。
+Sandveil 是一个开源的立体声 VST3 效果器：用相位一致性从输入中保留**相干谐波骨架 H**，同时把残差 N 的幅度谱与快速响度轮廓交给独立白噪声，重新合成一层可雕琢的**再生气声 N₂**。 
 
 > 当前正式版本 **1.2.0**，7 个工厂 Atmosphere，52 个宿主参数，支持全 16 带 / Mid+Side 的深度包络、随机颗粒、周期颗粒与逐带设计，以及独立的谐波/气声倾斜 EQ。
 
@@ -36,8 +36,8 @@ Sandveil（砂幕）是一个开源的立体声 VST3 效果器：用相位一致
 
 | 层 | 它做什么 | 关键控制 |
 |---|---|---|
-| **H · 谐波骨架** | 保留相位在时间、频率邻域内一致的稳定分音 | `CORE`、`COHERENCE`、`HARM EQ` |
-| **N₂ · 再生气声** | N 只当轮廓蓝图：新的白噪声继承残差的明暗与呼吸，不是把原残差直接放出来 | `AIR`、`SHEEN`、`WIDTH`、`AIR EQ` |
+| **H   谐波骨架** | 保留相位在时间、频率邻域内一致的稳定分音 | `CORE`、`COHERENCE`、`HARM EQ` |
+| **N₂  再生气声** | N 只当轮廓蓝图：新的白噪声继承残差的明暗与呼吸，不是把原残差直接放出来 | `AIR`、`SHEEN`、`WIDTH`、`AIR EQ` |
 | **自然动态** | N₂ 跟随残差在 16 个带上的快速真实响度起伏 | `ENV DEPTH` 0–200%，全带 Mid+Side |
 | **随机颗粒** | 每带独立泊松散粒快包络，在平滑素材上造出细碎星砂或粗砂 | `GRAIN`、`RATE`，全带 Mid+Side，与自然包络独立 |
 | **周期颗粒** | 规则钟形脉冲，可单用或与随机层相乘；1–1000 Hz，可逐带设计 | `P.FREQ`、`P.DEPTH`、`PER-BAND` |
