@@ -1,0 +1,40 @@
+# Build trees and compiler output
+/build/
+/build-*/
+/out/
+/cmake-build-*/
+*.obj
+*.o
+*.pdb
+*.ilk
+*.lib
+*.exp
+*.dll
+*.exe
+*.vst3
+*.ninja
+CMakeCache.txt
+CMakeFiles/
+
+# Visual Studio / IDE state
+.vs/
+.vscode/
+.idea/
+CMakeUserPresets.json
+
+# Python / QA / scratch caches (not shipped in this repository)
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.work/
+*.log
+
+# Local release packaging
+/dist/
+/release/
+/release-artifacts/
+*.zip
+
+# OS metadata
+.DS_Store
+Thumbs.db

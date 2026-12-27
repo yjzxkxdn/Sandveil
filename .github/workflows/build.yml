@@ -1,0 +1,62 @@
+name: Build Windows VST3
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-vst3-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Release x64 VST3
+    # Pinned image: includes the Visual Studio 2022 x64 C++ toolchain.
+    runs-on: windows-2022
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Report toolchain versions
+        shell: pwsh
+        run: |
+          cmake --version
+          git --version
+
+      - name: Configure (fetch pinned JUCE 8.0.10)
+        shell: pwsh
+        run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+
+      - name: Build SandveilVST_VST3
+        shell: pwsh
+        run: cmake --build build --config Release --target SandveilVST_VST3 --parallel 4
+
+      - name: Verify bundle and package artifact
+        shell: pwsh
+        run: |
+          $bundle = 'build/SandveilVST_artefacts/Release/VST3/Sandveil.vst3'
+          $binary = Join-Path $bundle 'Contents/x86_64-win/Sandveil.vst3'
+          if (-not (Test-Path -LiteralPath $binary -PathType Leaf)) {
+            throw "Expected plugin binary not found: $binary"
+          }
+          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
+          Copy-Item -LiteralPath $bundle -Destination artifacts/Sandveil.vst3 -Recurse
+          Compress-Archive -Path artifacts/Sandveil.vst3 -DestinationPath artifacts/Sandveil-VST3-win64.zip -Force
+          Get-ChildItem -Recurse artifacts | Select-Object FullName, Length
+          Get-FileHash artifacts/Sandveil-VST3-win64.zip -Algorithm SHA256 | Select-Object Hash, Path
+
+      - name: Upload VST3 bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sandveil-VST3-win64
+          path: artifacts/Sandveil-VST3-win64.zip
+          if-no-files-found: error
+          retention-days: 14
