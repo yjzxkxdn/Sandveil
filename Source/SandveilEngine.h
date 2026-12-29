@@ -68,6 +68,29 @@ public:
     std::array<double, kBandCount + 1> getBandEdgesHz() const noexcept { return bandEdgesHz_; }
 
 private:
+    struct Biquad
+    {
+        double b0 = 1.0, b1 = 0.0, b2 = 0.0, a1 = 0.0, a2 = 0.0;
+        double z1 = 0.0, z2 = 0.0;
+
+        void reset() noexcept { z1 = z2 = 0.0; }
+
+        double process (double x) noexcept
+        {
+            const double y = b0 * x + z1;
+            z1 = b1 * x - a1 * y + z2;
+            z2 = b2 * x - a2 * y;
+            return y;
+        }
+    };
+
+    struct KWeightChannel
+    {
+        Biquad shelf, highPass;
+        double process (double x) noexcept { return highPass.process (shelf.process (x)); }
+        void reset() noexcept { shelf.reset(); highPass.reset(); }
+    };
+
     struct Noise
     {
         uint64_t state = 0x123456789abcdef0ULL;
@@ -166,6 +189,13 @@ private:
     float envDepthCurrent_ = 1.00f, grainCurrent_ = 0.0f, grainRateCurrent_ = 45.0f;
     float coreEqCurrent_ = 0.0f, airEqCurrent_ = 0.0f;
     float hopSmoothing_ = 0.3f;
+
+    // Automatic loudness matching between the aligned dry input and the wet
+    // mix. K-weighting makes the slow gain control follow perceived loudness
+    // rather than raw sample peaks.
+    KWeightChannel autoDryL_, autoDryR_, autoWetL_, autoWetR_;
+    double autoEnvelopeCoefficient_ = 0.0, autoEnvelopeDry_ = 0.0, autoEnvelopeWet_ = 0.0;
+    float autoStrengthCurrent_ = 0.0f;
 
     Noise noiseM_, noiseS_;
 

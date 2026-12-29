@@ -29,6 +29,15 @@ constexpr float kPulseKappa = 3.0f;
 constexpr float kPulseMean = 0.24300035f;
 constexpr float kPulseMeanSquare = 0.16665743f;
 constexpr float kPulseOneMinusMeanSquare = 1.0f - 2.0f * kPulseMean + kPulseMeanSquare;
+// Wet/dry loudness matching. The power envelopes use a slow, matched time
+// constant so both react identically to programme dynamics; only their ratio
+// (the gain error introduced by reconstruction) drives the make-up gain.
+constexpr double kAutoEnvelopeSeconds = 0.08;
+constexpr double kAutoPowerFloor = 1.0e-12;
+constexpr double kAutoMinGain = 0.251188643150958;   // -12 dB
+constexpr double kAutoMaxGain = 3.98107170553497;    // +12 dB
+constexpr float kAutoGateClosedDb = -62.0f;
+constexpr float kAutoGateOpenDb = -50.0f;
 
 inline uint64_t mix64 (uint64_t x) noexcept
 {
@@ -243,6 +252,42 @@ void SandveilEngine::prepare (double sampleRate, int /*maximumBlockSize*/)
     envelopeRelease_ = 1.0f - std::exp (-hopSeconds / 0.045f);
     mixCoefficient_ = 1.0f - std::exp (-1.0f / static_cast<float> (sampleRate_ * 0.012));
     gainCoefficient_ = 1.0f - std::exp (-1.0f / static_cast<float> (sampleRate_ * 0.015));
+    autoEnvelopeCoefficient_ = 1.0 - std::exp (-1.0 / (sampleRate_ * kAutoEnvelopeSeconds));
+
+    // ITU-R BS.1770-style K-weighting: a +4 dB high shelf at 1.5 kHz followed
+    // by a 38 Hz high-pass. Coefficients are generated for the active rate so
+    // 44.1, 48, 96 kHz and other native rates use the same perceptual curve.
+    auto makeShelf = [this] (Biquad& filter, double gainDb, double q, double hertz)
+    {
+        const double a = std::pow (10.0, gainDb / 40.0);
+        const double w0 = 2.0 * 3.14159265358979323846 * hertz / sampleRate_;
+        const double alpha = std::sin (w0) / (2.0 * q);
+        const double cosW = std::cos (w0);
+        const double rootA = std::sqrt (a);
+        const double a0 = (a + 1.0) - (a - 1.0) * cosW + 2.0 * rootA * alpha;
+        filter.b0 = a * ((a + 1.0) + (a - 1.0) * cosW + 2.0 * rootA * alpha) / a0;
+        filter.b1 = -2.0 * a * ((a - 1.0) + (a + 1.0) * cosW) / a0;
+        filter.b2 = a * ((a + 1.0) + (a - 1.0) * cosW - 2.0 * rootA * alpha) / a0;
+        filter.a1 = 2.0 * ((a - 1.0) - (a + 1.0) * cosW) / a0;
+        filter.a2 = ((a + 1.0) - (a - 1.0) * cosW - 2.0 * rootA * alpha) / a0;
+    };
+    auto makeHighPass = [this] (Biquad& filter, double q, double hertz)
+    {
+        const double w0 = 2.0 * 3.14159265358979323846 * hertz / sampleRate_;
+        const double alpha = std::sin (w0) / (2.0 * q);
+        const double cosW = std::cos (w0);
+        const double a0 = 1.0 + alpha;
+        filter.b0 = (1.0 + cosW) * 0.5 / a0;
+        filter.b1 = -(1.0 + cosW) / a0;
+        filter.b2 = (1.0 + cosW) * 0.5 / a0;
+        filter.a1 = -2.0 * cosW / a0;
+        filter.a2 = (1.0 - alpha) / a0;
+    };
+    for (auto* channel : { &autoDryL_, &autoDryR_, &autoWetL_, &autoWetR_ })
+    {
+        makeShelf (channel->shelf, 4.0, 1.0 / std::sqrt (2.0), 1500.0);
+        makeHighPass (channel->highPass, 0.5, 38.0);
+    }
     gateFadeLength_ = std::clamp (static_cast<int> (std::lround (sampleRate_ * 0.0035)), 8, hopSize_ / 2);
 
     resetState (true);
@@ -305,6 +350,13 @@ void SandveilEngine::resetState (bool reseedNoise) noexcept
     }
     activeMosaicBlock_ = -1;
     gateFadeRemaining_ = 0;
+    autoDryL_.reset();
+    autoDryR_.reset();
+    autoWetL_.reset();
+    autoWetR_.reset();
+    autoEnvelopeDry_ = 0.0;
+    autoEnvelopeWet_ = 0.0;
+    autoStrengthCurrent_ = 0.0f;
 
     if (reseedNoise)
     {
@@ -397,6 +449,13 @@ void SandveilEngine::process (float* left, float* right, int numSamples) noexcep
 
     const float targetMix = target_.bypass ? 0.0f : std::clamp (target_.mix, 0.0f, 1.0f);
     const float targetGain = target_.bypass ? 1.0f : std::pow (10.0f, std::clamp (target_.outputDb, -24.0f, 12.0f) / 20.0f);
+    // Loudness matching is part of the normal two-layer wet path. Pure-core
+    // and pure-air isolation remain raw, as do MIX=0 and BYPASS, so existing
+    // diagnostic and transparent modes keep their exact gain semantics.
+    const float autoTarget = target_.bypass ? 0.0f
+                                           : smoothStep (0.0f, 0.05f, target_.core)
+                                                 * smoothStep (0.0f, 0.08f, target_.air)
+                                                 * smoothStep (0.0f, 0.05f, target_.mix);
 
     for (int i = 0; i < numSamples; ++i)
     {
@@ -442,9 +501,31 @@ void SandveilEngine::process (float* left, float* right, int numSamples) noexcep
 
         mixCurrent_ += mixCoefficient_ * (targetMix - mixCurrent_);
         gainCurrent_ += gainCoefficient_ * (targetGain - gainCurrent_);
+        autoStrengthCurrent_ += mixCoefficient_ * (autoTarget - autoStrengthCurrent_);
 
-        float outL = wetL * mixCurrent_ + dryL * (1.0f - mixCurrent_);
-        float outR = wetR * mixCurrent_ + dryR * (1.0f - mixCurrent_);
+        const float mixedL = wetL * mixCurrent_ + dryL * (1.0f - mixCurrent_);
+        const float mixedR = wetR * mixCurrent_ + dryR * (1.0f - mixCurrent_);
+        float autoGain = 1.0f;
+        if (autoStrengthCurrent_ > 1.0e-5f)
+        {
+            const double keyPower = juce::square (autoDryL_.process (dryL))
+                                  + juce::square (autoDryR_.process (dryR));
+            const double wetPower = juce::square (autoWetL_.process (mixedL))
+                                  + juce::square (autoWetR_.process (mixedR));
+            autoEnvelopeDry_ += autoEnvelopeCoefficient_ * (keyPower - autoEnvelopeDry_);
+            autoEnvelopeWet_ += autoEnvelopeCoefficient_ * (wetPower - autoEnvelopeWet_);
+            double levelGain = std::sqrt ((autoEnvelopeDry_ + kAutoPowerFloor)
+                                          / (autoEnvelopeWet_ + kAutoPowerFloor));
+            levelGain = std::clamp (levelGain, kAutoMinGain, kAutoMaxGain);
+            // Do not ride the noise floor or boost digital silence.
+            const float keyDb = 10.0f * std::log10 (static_cast<float> (autoEnvelopeDry_) + 1.0e-20f);
+            const float gate = smoothStep (kAutoGateClosedDb, kAutoGateOpenDb, keyDb);
+            levelGain = 1.0 + (levelGain - 1.0) * static_cast<double> (gate);
+            autoGain = static_cast<float> (1.0 + (levelGain - 1.0) * static_cast<double> (autoStrengthCurrent_));
+        }
+
+        float outL = mixedL * autoGain;
+        float outR = mixedR * autoGain;
         outL *= gainCurrent_;
         outR *= gainCurrent_;
         if (! target_.bypass)
